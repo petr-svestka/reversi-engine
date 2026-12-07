@@ -1,4 +1,4 @@
-CXXFLAGS = -O2
+CXXFLAGS = -std=c++20 -O3
 
 SRCS = $(wildcard *.cpp)
 OBJS = $(SRCS:%.cpp=build/%.o)
