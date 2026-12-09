@@ -1,12 +1,10 @@
 #include "MoveGenerator.h"
 #include <array>
+#include <bit>
 #include <cstdint>
+#include <immintrin.h>
 
 namespace {
-constexpr std::array<uint64_t, 8> ROW_MASKS = {
-    0xFF00000000000000ULL, 0x00FF000000000000ULL, 0x0000FF0000000000ULL,
-    0x000000FF00000000ULL, 0x00000000FF000000ULL, 0x0000000000FF0000ULL,
-    0x000000000000FF00ULL, 0x00000000000000FFULL};
 constexpr std::array<uint64_t, 8> COLUMN_MASKS = {
     0x8080808080808080ULL, 0x4040404040404040ULL, 0x2020202020202020ULL,
     0x1010101010101010ULL, 0x808080808080808ULL,  0x404040404040404ULL,
@@ -19,77 +17,79 @@ constexpr uint64_t COLUMN_1234_MASK =
 constexpr uint64_t COLUMN_8_MASK = COLUMN_MASKS[7];
 constexpr uint64_t COLUMN_78_MASK = COLUMN_MASKS[6] | COLUMN_8_MASK;
 
-template <int Dir, int Step> uint64_t ShiftBitboard(uint64_t bitboard) {
-  if constexpr (Dir == 1) {
-    constexpr uint64_t mask = (Step == 1)   ? ~COLUMN_1_MASK
-                              : (Step == 2) ? ~COLUMN_12_MASK
-                                            : ~COLUMN_1234_MASK;
-    return (bitboard & mask) << 1 * Step;
-  } else if constexpr (Dir == 2) {
-    constexpr uint64_t mask = (Step == 1)   ? ~COLUMN_8_MASK
-                              : (Step == 2) ? ~COLUMN_78_MASK
-                                            : COLUMN_1234_MASK;
-    return (bitboard & mask) >> 1 * Step;
-  } else if constexpr (Dir == 3)
-    return bitboard << 8 * Step;
-  else if constexpr (Dir == 4)
-    return bitboard >> 8 * Step;
-  else if constexpr (Dir == 5) {
-    constexpr uint64_t mask = (Step == 1)   ? ~COLUMN_8_MASK
-                              : (Step == 2) ? ~COLUMN_78_MASK
-                                            : COLUMN_1234_MASK;
-    return (bitboard & mask) << 7 * Step;
-  } else if constexpr (Dir == 6) {
-    constexpr uint64_t mask = (Step == 1)   ? ~COLUMN_1_MASK
-                              : (Step == 2) ? ~COLUMN_12_MASK
-                                            : ~COLUMN_1234_MASK;
+constexpr __m256i MakeM256I(uint64_t a, uint64_t b, uint64_t c, uint64_t d) {
+  return std::bit_cast<__m256i>(std::array<uint64_t, 4>{a, b, c, d});
+}
 
-    return (bitboard & mask) >> 7 * Step;
-  } else if constexpr (Dir == 7) {
-    constexpr uint64_t mask = (Step == 1)   ? ~COLUMN_1_MASK
-                              : (Step == 2) ? ~COLUMN_12_MASK
-                                            : ~COLUMN_1234_MASK;
+inline uint64_t OrTogetherM256I(__m256i a) {
+  return static_cast<uint64_t>(_mm256_extract_epi64(a, 0)) |
+         static_cast<uint64_t>(_mm256_extract_epi64(a, 1)) |
+         static_cast<uint64_t>(_mm256_extract_epi64(a, 2)) |
+         static_cast<uint64_t>(_mm256_extract_epi64(a, 3));
+}
 
-    return (bitboard & mask) << 9 * Step;
-  } else if constexpr (Dir == 8) {
-    constexpr uint64_t mask = (Step == 1)   ? ~COLUMN_8_MASK
-                              : (Step == 2) ? ~COLUMN_78_MASK
-                                            : COLUMN_1234_MASK;
+alignas(32) constexpr __m256i SHIFT_MASKS[6] = {
+    MakeM256I(~COLUMN_1_MASK, ~0ULL, ~COLUMN_8_MASK, ~COLUMN_1_MASK),
+    MakeM256I(~COLUMN_12_MASK, ~0ULL, ~COLUMN_78_MASK, ~COLUMN_12_MASK),
+    MakeM256I(~COLUMN_1234_MASK, ~0ULL, COLUMN_1234_MASK, ~COLUMN_1234_MASK),
+    MakeM256I(~COLUMN_8_MASK, ~0ULL, ~COLUMN_1_MASK, ~COLUMN_8_MASK),
+    MakeM256I(~COLUMN_78_MASK, ~0ULL, ~COLUMN_12_MASK, ~COLUMN_78_MASK),
+    MakeM256I(COLUMN_1234_MASK, ~0ULL, ~COLUMN_1234_MASK, COLUMN_1234_MASK)};
 
-    return (bitboard & mask) >> 9 * Step;
+alignas(32) constexpr __m256i SHIFTS[3] = {
+    MakeM256I(1, 8, 7, 9), MakeM256I(2, 16, 14, 18), MakeM256I(4, 32, 28, 36)};
+
+template <int Dir, int Step> __m256i ShiftBitboard(__m256i bitboard) {
+  bitboard = _mm256_and_si256(bitboard, SHIFT_MASKS[Dir * 3 + Step]);
+  if constexpr (Dir == 0)
+    return _mm256_sllv_epi64(bitboard, SHIFTS[Step]);
+  else if constexpr (Dir == 1) {
+    return _mm256_srlv_epi64(bitboard, SHIFTS[Step]);
   } else
     return bitboard;
 }
 
 template <int Dir>
-uint64_t GenerateLegalMovesDir(uint64_t player, uint64_t enemy) {
-  uint64_t legalMoves = 0;
-  uint64_t emptySquares = ~(player | enemy);
+__m256i GenerateLegalMovesDir(uint64_t player, uint64_t enemy) {
+  __m256i legalMoves = _mm256_set1_epi64x(0);
+  __m256i emptySquares = _mm256_set1_epi64x(~(player | enemy));
 
-  uint64_t iteration =
-      ShiftBitboard<Dir, 1>(ShiftBitboard<Dir, 1>(player) & enemy);
+  __m256i player256 = _mm256_set1_epi64x(player);
+  __m256i enemy256 = _mm256_set1_epi64x(enemy);
+
+  __m256i iteration =
+      ShiftBitboard<Dir, 0>(ShiftBitboard<Dir, 0>(player256) & enemy256);
 
   for (int i = 0; i < 6; i++) {
-    legalMoves |= iteration & emptySquares;
-    iteration = ShiftBitboard<Dir, 1>(iteration & enemy);
+    legalMoves =
+        _mm256_or_si256(legalMoves, _mm256_and_si256(iteration, emptySquares));
+    iteration = ShiftBitboard<Dir, 0>(_mm256_and_si256(iteration, enemy256));
   }
 
   return legalMoves;
 }
 
 template <int Dir>
-uint64_t GenerateEnemyMaskForMoveDir(uint64_t move, uint64_t player,
-                                     uint64_t enemy) {
-  uint64_t enemyMask = 0;
-  uint64_t iteration = ShiftBitboard<Dir, 1>(move) & enemy;
+__m256i GenerateEnemyMaskForMoveDir(uint64_t move, uint64_t player,
+                                    uint64_t enemy) {
+  __m256i enemyMask = _mm256_set1_epi64x(0);
+  __m256i move256 = _mm256_set1_epi64x(move);
+  __m256i player256 = _mm256_set1_epi64x(player);
+  __m256i enemy256 = _mm256_set1_epi64x(enemy);
+  __m256i iteration =
+      _mm256_and_si256(ShiftBitboard<Dir, 0>(move256), enemy256);
 
   for (int i = 0; i < 7; i++) {
-    enemyMask |= iteration;
-    iteration = ShiftBitboard<Dir, 1>(iteration & enemy);
+    enemyMask = _mm256_or_si256(enemyMask, iteration);
+    iteration = ShiftBitboard<Dir, 0>(_mm256_and_si256(iteration, enemy256));
   }
 
-  enemyMask *= ((enemyMask & player) != 0);
-  enemyMask ^= enemyMask & player;
+  enemyMask = _mm256_andnot_si256(
+      _mm256_cmpeq_epi64(_mm256_and_si256(enemyMask, player256),
+                         _mm256_setzero_si256()),
+      enemyMask);
+  enemyMask =
+      _mm256_xor_si256(enemyMask, _mm256_and_si256(enemyMask, player256));
 
   return enemyMask;
 }
@@ -97,33 +97,14 @@ uint64_t GenerateEnemyMaskForMoveDir(uint64_t move, uint64_t player,
 } // namespace
 
 uint64_t MoveGenerator::GenerateMoves(uint64_t player, uint64_t enemy) {
-
-  uint64_t legalMoves = 0;
-
-  legalMoves |= GenerateLegalMovesDir<1>(player, enemy) |
-                GenerateLegalMovesDir<2>(player, enemy) |
-                GenerateLegalMovesDir<3>(player, enemy) |
-                GenerateLegalMovesDir<4>(player, enemy) |
-                GenerateLegalMovesDir<5>(player, enemy) |
-                GenerateLegalMovesDir<6>(player, enemy) |
-                GenerateLegalMovesDir<7>(player, enemy) |
-                GenerateLegalMovesDir<8>(player, enemy);
-
-  return legalMoves;
+  return OrTogetherM256I(
+      _mm256_or_si256(GenerateLegalMovesDir<0>(player, enemy),
+                      GenerateLegalMovesDir<1>(player, enemy)));
 }
 
 uint64_t MoveGenerator::GenerateEnemyMaskForMove(uint64_t move, uint64_t player,
                                                  uint64_t enemy) {
-  uint64_t enemyMask = 0;
-
-  enemyMask |= GenerateEnemyMaskForMoveDir<1>(move, player, enemy) |
-               GenerateEnemyMaskForMoveDir<2>(move, player, enemy) |
-               GenerateEnemyMaskForMoveDir<3>(move, player, enemy) |
-               GenerateEnemyMaskForMoveDir<4>(move, player, enemy) |
-               GenerateEnemyMaskForMoveDir<5>(move, player, enemy) |
-               GenerateEnemyMaskForMoveDir<6>(move, player, enemy) |
-               GenerateEnemyMaskForMoveDir<7>(move, player, enemy) |
-               GenerateEnemyMaskForMoveDir<8>(move, player, enemy);
-
-  return enemyMask;
+  return OrTogetherM256I(
+      _mm256_or_si256(GenerateEnemyMaskForMoveDir<0>(move, player, enemy),
+                      GenerateEnemyMaskForMoveDir<1>(move, player, enemy)));
 }
