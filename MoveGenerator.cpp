@@ -51,49 +51,59 @@ template <int Dir, int Step> __m256i ShiftBitboard(__m256i bitboard) {
 
 template <int Dir>
 __m256i GenerateLegalMovesDir(uint64_t player, uint64_t enemy) {
-  __m256i legalMoves = _mm256_set1_epi64x(0);
   __m256i emptySquares = _mm256_set1_epi64x(~(player | enemy));
 
   __m256i player256 = _mm256_set1_epi64x(player);
   __m256i enemy256 = _mm256_set1_epi64x(enemy);
 
-  __m256i iteration =
-      ShiftBitboard<Dir, 0>(ShiftBitboard<Dir, 0>(player256) & enemy256);
+  __m256i iteration = _mm256_or_si256(
+      player256, _mm256_and_si256(ShiftBitboard<Dir, 0>(player256), enemy256));
 
-  for (int i = 0; i < 6; i++) {
-    legalMoves =
-        _mm256_or_si256(legalMoves, _mm256_and_si256(iteration, emptySquares));
-    iteration = ShiftBitboard<Dir, 0>(_mm256_and_si256(iteration, enemy256));
-  }
+  enemy256 = _mm256_and_si256(ShiftBitboard<Dir, 0>(enemy256), enemy256);
 
-  return legalMoves;
+  iteration = _mm256_or_si256(
+      iteration, _mm256_and_si256(ShiftBitboard<Dir, 1>(iteration), enemy256));
+
+  enemy256 = _mm256_and_si256(ShiftBitboard<Dir, 1>(enemy256), enemy256);
+
+  iteration = _mm256_or_si256(
+      iteration, _mm256_and_si256(ShiftBitboard<Dir, 2>(iteration), enemy256));
+
+  return _mm256_and_si256(
+      emptySquares,
+      ShiftBitboard<Dir, 0>(_mm256_andnot_si256(player256, iteration)));
 }
 
 template <int Dir>
 __m256i GenerateEnemyMaskForMoveDir(uint64_t move, uint64_t player,
                                     uint64_t enemy) {
-  __m256i enemyMask = _mm256_set1_epi64x(0);
   __m256i move256 = _mm256_set1_epi64x(move);
   __m256i player256 = _mm256_set1_epi64x(player);
   __m256i enemy256 = _mm256_set1_epi64x(enemy);
-  __m256i iteration =
-      _mm256_and_si256(ShiftBitboard<Dir, 0>(move256), enemy256);
 
-  for (int i = 0; i < 7; i++) {
-    enemyMask = _mm256_or_si256(enemyMask, iteration);
-    iteration = ShiftBitboard<Dir, 0>(_mm256_and_si256(iteration, enemy256));
-  }
+  __m256i iteration = _mm256_or_si256(
+      move256, _mm256_and_si256(ShiftBitboard<Dir, 0>(move256), enemy256));
 
-  enemyMask = _mm256_andnot_si256(
-      _mm256_cmpeq_epi64(_mm256_and_si256(enemyMask, player256),
-                         _mm256_setzero_si256()),
-      enemyMask);
-  enemyMask =
-      _mm256_xor_si256(enemyMask, _mm256_and_si256(enemyMask, player256));
+  enemy256 = _mm256_and_si256(ShiftBitboard<Dir, 0>(enemy256), enemy256);
 
-  return enemyMask;
+  iteration = _mm256_or_si256(
+      iteration, _mm256_and_si256(ShiftBitboard<Dir, 1>(iteration), enemy256));
+
+  enemy256 = _mm256_and_si256(ShiftBitboard<Dir, 1>(enemy256), enemy256);
+
+  iteration = _mm256_or_si256(
+      iteration, _mm256_and_si256(ShiftBitboard<Dir, 2>(iteration), enemy256));
+
+  iteration = _mm256_xor_si256(iteration, move256);
+
+  iteration = _mm256_andnot_si256(
+      _mm256_cmpeq_epi64(
+          _mm256_and_si256(ShiftBitboard<Dir, 0>(iteration), player256),
+          _mm256_setzero_si256()),
+      iteration);
+
+  return iteration;
 }
-
 } // namespace
 
 uint64_t MoveGenerator::GenerateMoves(uint64_t player, uint64_t enemy) {
