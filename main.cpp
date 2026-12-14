@@ -1,4 +1,5 @@
 #include "searcher.h"
+#include "zobrist.h"
 #include <cstdint>
 #include <iostream>
 
@@ -17,7 +18,11 @@ int main() {
   Searcher searcher;
 
   for (int i = 1; i <= 12; i++)
-    std::cout << i << ": " << searcher.Search(i, white, black) << '\n';
+    std::cout << i << ": "
+              << searcher.Search(
+                     i, black, white,
+                     Zobrist::CalculatePositionHash(white, black, false), false)
+              << '\n';
 
   return 0;
 }
