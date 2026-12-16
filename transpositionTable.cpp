@@ -12,18 +12,15 @@ TranspositionTable::TranspositionTable(uint64_t sizeInMB) {
   indexMask = entryCount - 1;
 }
 
-void TranspositionTable::Store(uint64_t player, uint64_t enemy, uint64_t nodes,
-                               uint8_t depth) {
-  uint64_t key = _mm_crc32_u64(_mm_crc32_u64(0, player), enemy);
+void TranspositionTable::Store(TTEntry ttEntry) {
+  uint64_t key = _mm_crc32_u64(_mm_crc32_u64(0, ttEntry.player), ttEntry.enemy);
   uint64_t index = key & indexMask;
 
   if (table[index].player == 0 ||
-      (table[index].player == player && table[index].enemy == enemy) ||
-      table[index].depth <= depth) {
-    table[index].player = player;
-    table[index].enemy = enemy;
-    table[index].nodes = nodes;
-    table[index].depth = depth;
+      (table[index].player == ttEntry.player &&
+       table[index].enemy == ttEntry.enemy) ||
+      table[index].depth <= ttEntry.depth) {
+    table[index] = ttEntry;
   }
 }
 
