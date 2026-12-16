@@ -27,7 +27,8 @@ class Searcher {
 private:
   TranspositionTable TT{16};
 
-  NodeResult Search(uint8_t depth, uint64_t player, uint64_t enemy);
+  NodeResult Search(uint8_t depth, uint64_t player, uint64_t enemy,
+                    int8_t alpha, int8_t beta);
 
   SearchResult SearchRoot(uint8_t depth, uint64_t player, uint64_t enemy);
 

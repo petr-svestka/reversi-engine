@@ -3,19 +3,22 @@
 #include <cstdint>
 #include <vector>
 
+enum TTFlag { EXACT, LOWER_BOUND, UPPER_BOUND };
+
 struct TTEntry {
   uint64_t player = 0;
   uint64_t enemy = 0;
   int8_t score = 0;
-  uint8_t bestMove = 0;
+  uint8_t bestMove = 64;
   uint8_t depth = 0;
+  TTFlag flag = EXACT;
 
   TTEntry() = default;
 
   TTEntry(uint64_t player, uint64_t enemy, int8_t score, uint8_t bestMove,
-          uint8_t depth)
+          uint8_t depth, TTFlag flag)
       : player(player), enemy(enemy), score(score), bestMove(bestMove),
-        depth(depth) {}
+        depth(depth), flag(flag) {}
 };
 
 class TranspositionTable {
@@ -26,7 +29,7 @@ private:
 public:
   TranspositionTable(uint64_t sizeInMB);
 
-  void Store(TTEntry ttEntry);
+  void Store(const TTEntry &ttEntry);
 
   TTEntry *Probe(uint64_t player, uint64_t enemy);
 };

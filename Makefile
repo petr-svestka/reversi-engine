@@ -1,4 +1,4 @@
-CXXFLAGS = -std=c++20 -O3 -flto -mavx2 -march=native
+CXXFLAGS = -std=c++20 -O3 -flto -mavx2 -march=native -MMD -MP
 
 SRCS = $(wildcard *.cpp)
 OBJS = $(SRCS:%.cpp=build/%.o)

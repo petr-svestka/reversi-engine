@@ -12,7 +12,7 @@ TranspositionTable::TranspositionTable(uint64_t sizeInMB) {
   indexMask = entryCount - 1;
 }
 
-void TranspositionTable::Store(TTEntry ttEntry) {
+void TranspositionTable::Store(const TTEntry &ttEntry) {
   uint64_t key = _mm_crc32_u64(_mm_crc32_u64(0, ttEntry.player), ttEntry.enemy);
   uint64_t index = key & indexMask;
 
