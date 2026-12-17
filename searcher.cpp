@@ -1,5 +1,6 @@
 #include "searcher.h"
 #include "MoveGenerator.h"
+#include "evaluation.h"
 #include "helper.h"
 #include "transpositionTable.h"
 #include <bit>
@@ -7,12 +8,11 @@
 #include <iostream>
 
 NodeResult Searcher::Search(uint8_t depth, uint64_t player, uint64_t enemy,
-                            int8_t alpha, int8_t beta) {
+                            int16_t alpha, int16_t beta) {
   if (depth <= 0)
-    return {64,
-            static_cast<int8_t>(std::popcount(player) - std::popcount(enemy))};
+    return {64, Evaluation::Evaluate(player, enemy)};
 
-  int8_t originalAlpha = alpha;
+  int16_t originalAlpha = alpha;
   uint8_t ttMoveSquare = 64;
 
   if (depth >= 3) {
@@ -32,13 +32,12 @@ NodeResult Searcher::Search(uint8_t depth, uint64_t player, uint64_t enemy,
 
   if (moves == 0) {
     if (!MoveGenerator::GenerateMoves(enemy, player))
-      return {64, static_cast<int8_t>(std::popcount(player) -
-                                      std::popcount(enemy))};
-    return {64, static_cast<int8_t>(
+      return {64, Evaluation::Evaluate(player, enemy)};
+    return {64, static_cast<int16_t>(
                     -Search(depth, enemy, player, -beta, -alpha).score)};
   }
 
-  int8_t bestScore = -127;
+  int16_t bestScore = -32767;
   uint8_t bestMove = 64;
 
   uint64_t ttMove = ttMoveSquare < 64 ? (1ULL << ttMoveSquare) : 0;
@@ -55,9 +54,9 @@ NodeResult Searcher::Search(uint8_t depth, uint64_t player, uint64_t enemy,
     uint64_t enemyToFlipMask =
         MoveGenerator::GenerateEnemyMaskForMove(move, player, enemy);
 
-    int8_t newScore = -Search(depth - 1, enemy ^ enemyToFlipMask,
-                              player ^ move ^ enemyToFlipMask, -beta, -alpha)
-                           .score;
+    int16_t newScore = -Search(depth - 1, enemy ^ enemyToFlipMask,
+                               player ^ move ^ enemyToFlipMask, -beta, -alpha)
+                            .score;
 
     if (newScore > bestScore) {
       bestScore = newScore;
@@ -82,14 +81,14 @@ NodeResult Searcher::Search(uint8_t depth, uint64_t player, uint64_t enemy,
 }
 
 SearchResult Searcher::StartSearch(uint64_t player, uint64_t enemy) {
-  int8_t bestScore = -127;
+  int16_t bestScore = -32767;
   uint8_t bestMove = 64;
   uint8_t reachedDepth = 0;
 
   auto startTime = Helper::GetUnixTimestampMs();
 
   for (int i = 1; i <= std::max(1, std::popcount(~(player | enemy))); i++) {
-    NodeResult nodeResult = Search(i, player, enemy, -127, 127);
+    NodeResult nodeResult = Search(i, player, enemy, -32767, 32767);
 
     std::cerr << "# Depth: " << i << " "
               << (Helper::GetUnixTimestampMs() - startTime) << "ms \n";

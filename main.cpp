@@ -1,75 +1,11 @@
-#include "MoveGenerator.h"
+#include "helper.h"
 #include "searcher.h"
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
 #include <iostream>
-#include <sstream>
 #include <string>
 #include <vector>
-
-void PrintBitBoard(uint64_t bitboard) {
-  for (int y = 7; y >= 0; y--) {
-    for (int x = 7; x >= 0; x--) {
-      std::cout << (bitboard & (1ULL << (8 * y + x)) ? '1' : '0');
-    }
-    std::cout << '\n';
-  }
-}
-
-void PrintBoard(uint64_t white, uint64_t black) {
-  for (int y = 0; y < 8; y++) {
-    for (int x = 7; x >= 0; x--) {
-      std::cout << (black & (1ULL << (8 * y + x))     ? 'B'
-                    : (white & (1ULL << (8 * y + x))) ? 'W'
-                                                      : '.');
-      if (x > 0)
-        std::cout << ' ';
-    }
-    if (y < 7)
-      std::cout << '\n';
-  }
-}
-
-std::string MoveToString(uint8_t move) {
-  if (move >= 64)
-    return "pass";
-  return static_cast<char>('a' + 7 - move % 8) + std::to_string(8 - move / 8);
-}
-
-uint8_t StringToMove(std::string move) {
-  if (move == "pass")
-    return 64;
-  return static_cast<uint8_t>(7 - (move[0] - 'a') + (7 - (move[1] - '1')) * 8);
-}
-
-void SplitString(std::string &input, std::vector<std::string> &array) {
-  std::istringstream stream(input);
-  std::string token;
-  while (stream >> token)
-    array.push_back(token);
-}
-
-void ApplyMove(char color, uint8_t moveSquare, uint64_t &white,
-               uint64_t &black) {
-  if (moveSquare >= 64)
-    return;
-
-  uint64_t move = 1ULL << moveSquare;
-  uint64_t enemyMaskToFlip = 0;
-  if (color == 'w') {
-    white |= move;
-    enemyMaskToFlip =
-        MoveGenerator::GenerateEnemyMaskForMove(move, white, black);
-  } else if (color == 'b') {
-    black |= move;
-    enemyMaskToFlip =
-        MoveGenerator::GenerateEnemyMaskForMove(move, black, white);
-  }
-
-  white ^= enemyMaskToFlip;
-  black ^= enemyMaskToFlip;
-}
 
 const std::vector<std::string> knownCommands = {"protocol_version",
                                                 "name",
@@ -101,7 +37,7 @@ int main() {
 
     std::vector<std::string> arguments;
 
-    SplitString(commandLine, arguments);
+    Helper::SplitString(commandLine, arguments);
 
     if (!arguments.empty()) {
       std::cout << "";
@@ -147,7 +83,8 @@ int main() {
       } else if (arguments[0] == "komi")
         std::cout << "= ";
       else if (arguments[0] == "play") {
-        ApplyMove(arguments[1][0], StringToMove(arguments[2]), white, black);
+        Helper::ApplyMove(arguments[1][0], Helper::StringToMove(arguments[2]),
+                          white, black);
 
         std::cout << "= ";
       } else if (arguments[0] == "genmove") {
@@ -157,12 +94,12 @@ int main() {
         else if (arguments[1][0] == 'b')
           searchResult = searcher.StartSearch(black, white);
 
-        ApplyMove(arguments[1][0], searchResult.move, white, black);
+        Helper::ApplyMove(arguments[1][0], searchResult.move, white, black);
 
-        std::cout << "= " << MoveToString(searchResult.move);
+        std::cout << "= " << Helper::MoveToString(searchResult.move);
       } else if (arguments[0] == "showboard") {
         std::cout << "= \n";
-        PrintBoard(white, black);
+        Helper::PrintBoard(white, black);
 
       } else if (arguments[0] == "gogui-analyze_commands")
         std::cout << "= bwboard/Sync Board/showboard";
